@@ -2,7 +2,7 @@ use cron_expression_parser::next_occurrence;
 use cron_expression_parser::parse;
 
 fn main() {
-    let parsed = match parse("1 2 3 4 5") {
+    let parsed = match parse("30,0 9-17/4 * * *") {
         Ok(p) => p,
         Err(e) => {
             eprintln!("Error while parsing expression: {}", e);

@@ -1,12 +1,39 @@
 use regex::Regex;
+use std::fmt;
+use std::sync::LazyLock;
 
-#[derive(Debug)]
-enum FieldKind {
+#[derive(Debug, Clone, Copy)]
+pub enum FieldKind {
     Minute,
     Hour,
     DayOfMonth,
     Month,
     DayOfWeek,
+}
+
+impl FieldKind {
+    fn range(&self) -> (u8, u8) {
+        match self {
+            FieldKind::Minute => (0, 59),
+            FieldKind::Hour => (0, 23),
+            FieldKind::DayOfMonth => (1, 31),
+            FieldKind::Month => (1, 12),
+            FieldKind::DayOfWeek => (0, 6),
+        }
+    }
+}
+
+impl fmt::Display for FieldKind {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let name = match self {
+            FieldKind::Minute => "minute",
+            FieldKind::Hour => "hour",
+            FieldKind::DayOfMonth => "day-of-month",
+            FieldKind::Month => "month",
+            FieldKind::DayOfWeek => "day-of-week",
+        };
+        write!(f, "{}", name)
+    }
 }
 
 #[derive(Debug)]
@@ -32,27 +59,99 @@ impl CronExpression {
     }
 }
 
-impl FieldKind {
-    fn range(&self) -> (u8, u8) {
+static FIELD_REGEX: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(\*|[0-9]+|[0-9]+-[0-9]+)(/[0-9]+)?$")
+        .expect("field regex is a valid constant pattern")
+});
+
+#[derive(Debug)]
+pub enum CronError {
+    WrongFieldCount(usize),
+    EmptyValue {
+        field: FieldKind,
+    },
+    InvalidSyntax {
+        field: FieldKind,
+        value: String,
+    },
+    OutOfRange {
+        field: FieldKind,
+        value: String,
+        min: u8,
+        max: u8,
+    },
+    InvalidRange {
+        field: FieldKind,
+        value: String,
+    },
+    StepWithoutRange {
+        field: FieldKind,
+        value: String,
+    },
+    InvalidStep {
+        field: FieldKind,
+        value: String,
+        max: u8,
+    },
+}
+
+impl fmt::Display for CronError {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            FieldKind::Minute => (0, 59),
-            FieldKind::Hour => (0, 23),
-            FieldKind::DayOfMonth => (1, 31),
-            FieldKind::Month => (1, 12),
-            FieldKind::DayOfWeek => (0, 6),
+            CronError::WrongFieldCount(count) => {
+                write!(
+                    f,
+                    "Expression must contain exactly 5 fields, got {}.",
+                    count
+                )
+            }
+            CronError::EmptyValue { field } => {
+                write!(f, "Invalid {} field: empty value in list.", field)
+            }
+            CronError::InvalidSyntax { field, value } => {
+                write!(
+                    f,
+                    "Invalid {} field: '{}' is not a valid value.",
+                    field, value
+                )
+            }
+            CronError::OutOfRange {
+                field,
+                value,
+                min,
+                max,
+            } => write!(
+                f,
+                "Invalid {} field: '{}' is out of range {}-{}.",
+                field, value, min, max
+            ),
+            CronError::InvalidRange { field, value } => write!(
+                f,
+                "Invalid {} field: range '{}' starts after it ends.",
+                field, value
+            ),
+            CronError::StepWithoutRange { field, value } => write!(
+                f,
+                "Invalid {} field: step in '{}' is allowed only after '*' or a range.",
+                field, value
+            ),
+            CronError::InvalidStep { field, value, max } => write!(
+                f,
+                "Invalid {} field: step in '{}' must be between 1 and {}.",
+                field, value, max
+            ),
         }
     }
 }
 
-//ToDo ?CronError? instead of plain String
-//ToDo support ranges and combination
-//ToDo GeneratedRegex.? LazyLock.?
-//ToDo disallow 5/10 → steps only after * or range
-pub fn parse(expression: &str) -> Result<CronExpression, String> {
+impl std::error::Error for CronError {}
+
+pub fn parse(expression: &str) -> Result<CronExpression, CronError> {
     let fields: Vec<&str> = expression.split_whitespace().collect();
 
-    if fields.len() != 5 {
-        return Err("Invalid expression. Expression must contain exactly 5 fields.".to_string());
+    let field_count = fields.len();
+    if field_count != 5 {
+        return Err(CronError::WrongFieldCount(field_count));
     }
 
     let result = CronExpression {
@@ -66,45 +165,71 @@ pub fn parse(expression: &str) -> Result<CronExpression, String> {
     return Ok(result);
 }
 
-fn parse_field(raw_field_value: &str, field_kind: FieldKind) -> Result<CronField, String> {
-    let (min, max) = field_kind.range();
+fn parse_field(raw_field_value: &str, field_kind: FieldKind) -> Result<CronField, CronError> {
+    let mut values: Vec<u8> = Vec::new();
 
-    // "*", "5", "1-5", "*/15", "1-30/5"
-    let regex = Regex::new(r"^(\*|[0-9]+|[0-9]+-[0-9]+)(/[0-9]+)?$").unwrap();
-    if !regex.is_match(raw_field_value) {
-        return Err(format!("Invalid field '{}'.", raw_field_value));
+    for item in raw_field_value.split(',') {
+        let item_values = parse_item(item, field_kind)?;
+        values.extend(item_values);
     }
 
-    let (range_part, step_part) = match raw_field_value.split_once('/') {
-        Some((range, step)) => (range, Some(step)),
-        None => (raw_field_value, None),
+    values.sort();
+    values.dedup();
+
+    let result = CronField {
+        raw: raw_field_value.to_string(),
+        is_wildcard: raw_field_value.starts_with('*'),
+        values,
     };
 
-    let (start, end) = if range_part.eq("*") {
+    return Ok(result);
+}
+
+fn parse_item(item: &str, field_kind: FieldKind) -> Result<Vec<u8>, CronError> {
+    let (min, max) = field_kind.range();
+
+    if item.is_empty() {
+        return Err(CronError::EmptyValue { field: field_kind });
+    }
+
+    if !FIELD_REGEX.is_match(item) {
+        return Err(CronError::InvalidSyntax {
+            field: field_kind,
+            value: item.to_string(),
+        });
+    }
+
+    let (range_part, step_part) = match item.split_once('/') {
+        Some((range, step)) => (range, Some(step)),
+        None => (item, None),
+    };
+
+    if step_part.is_some() && range_part != "*" && !range_part.contains('-') {
+        return Err(CronError::StepWithoutRange {
+            field: field_kind,
+            value: item.to_string(),
+        });
+    }
+
+    let (start, end) = if range_part == "*" {
         (min, max)
     } else if let Some((from, to)) = range_part.split_once('-') {
-        (parse_number(from)?, parse_number(to)?)
+        (parse_value(from, field_kind)?, parse_value(to, field_kind)?)
     } else {
-        let value = parse_number(range_part)?;
+        let value = parse_value(range_part, field_kind)?;
         (value, value)
     };
 
-    if start < min || end > max || start > end {
-        return Err(format!(
-            "Field '{}' is out of range {}-{}.",
-            raw_field_value, min, max
-        ));
+    if start > end {
+        return Err(CronError::InvalidRange {
+            field: field_kind,
+            value: item.to_string(),
+        });
     }
 
     let step = match step_part {
-        Some(step) => parse_number(step)?,
+        Some(step_text) => parse_step(step_text, item, field_kind)?,
         None => 1,
-    };
-    if step == 0 || step > max {
-        return Err(format!(
-            "Step in '{}' must be between 1 and {}.",
-            raw_field_value, max
-        ));
     };
 
     let mut values: Vec<u8> = Vec::new();
@@ -114,17 +239,38 @@ fn parse_field(raw_field_value: &str, field_kind: FieldKind) -> Result<CronField
         i += step;
     }
 
-    let result = CronField {
-        raw: raw_field_value.to_string(),
-        is_wildcard: raw_field_value.starts_with('*'),
-        values: values,
-    };
-    return Ok(result);
+    return Ok(values);
 }
 
-fn parse_number(text: &str) -> Result<u8, String> {
-    text.parse::<u8>()
-        .map_err(|_| format!("Invalid number '{}'.", text))
+fn parse_digits(text: &str) -> Option<u8> {
+    text.parse::<u8>().ok()
+}
+
+fn parse_value(text: &str, field_kind: FieldKind) -> Result<u8, CronError> {
+    let (min, max) = field_kind.range();
+
+    match parse_digits(text) {
+        Some(value) if value >= min && value <= max => Ok(value),
+        _ => Err(CronError::OutOfRange {
+            field: field_kind,
+            value: text.to_string(),
+            min,
+            max,
+        }),
+    }
+}
+
+fn parse_step(text: &str, item: &str, field_kind: FieldKind) -> Result<u8, CronError> {
+    let (_, max) = field_kind.range();
+
+    match parse_digits(text) {
+        Some(step) if step >= 1 && step <= max => Ok(step),
+        _ => Err(CronError::InvalidStep {
+            field: field_kind,
+            value: item.to_string(),
+            max,
+        }),
+    }
 }
 
 pub fn next_occurrence(parsed: &CronExpression, reference_timestamp: i64) -> Option<i64> {
