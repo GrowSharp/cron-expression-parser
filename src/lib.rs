@@ -302,13 +302,21 @@ fn parse_step(text: &str, item: &str, field_kind: FieldKind) -> Result<u8, CronE
 }
 
 //ToDo day_of_month vs. day_of_week problem
-//ToDo stop and return None for impossible (but valid) expression
 pub fn next_occurrence(parsed: &CronExpression, reference_timestamp: i64) -> Option<i64> {
-    let mut result: DateTime<Utc> = DateTime::from_timestamp(reference_timestamp, 0)?;
-    result = result.checked_add_signed(TimeDelta::minutes(1))?;
+    const MAX_SEARCH_YEARS: i32 = 100;
+
+    let reference_date_time: DateTime<Utc> = DateTime::from_timestamp(reference_timestamp, 0)?;
+
+    let max_year = reference_date_time.year() + MAX_SEARCH_YEARS;
+
+    let mut result = reference_date_time.checked_add_signed(TimeDelta::minutes(1))?;
     result = result.with_second(0)?;
 
     loop {
+        if result.year() > max_year {
+            return None;
+        }
+
         let result_month = result.month() as u8;
         if !parsed.month.values.contains(&result_month) {
             result = result.checked_add_months(Months::new(1))?;
