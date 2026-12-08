@@ -37,7 +37,6 @@ impl fmt::Display for FieldKind {
     }
 }
 
-//ToDo getters
 #[derive(Debug)]
 pub struct CronField {
     raw: String,
