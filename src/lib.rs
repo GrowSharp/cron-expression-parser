@@ -190,7 +190,7 @@ pub fn parse(expression: &str) -> Result<CronExpression, CronError> {
         month: parse_field(fields[3], FieldKind::Month)?,
         day_of_week: parse_field(fields[4], FieldKind::DayOfWeek)?,
     };
-    return Ok(result);
+    Ok(result)
 }
 
 fn parse_field(raw_field_value: &str, field_kind: FieldKind) -> Result<CronField, CronError> {
@@ -210,7 +210,7 @@ fn parse_field(raw_field_value: &str, field_kind: FieldKind) -> Result<CronField
         values,
     };
 
-    return Ok(result);
+    Ok(result)
 }
 
 fn parse_item(item: &str, field_kind: FieldKind) -> Result<Vec<u8>, CronError> {
@@ -267,7 +267,7 @@ fn parse_item(item: &str, field_kind: FieldKind) -> Result<Vec<u8>, CronError> {
         i += step;
     }
 
-    return Ok(values);
+    Ok(values)
 }
 
 fn parse_digits(text: &str) -> Option<u8> {
@@ -350,5 +350,5 @@ pub fn next_occurrence(parsed: &CronExpression, reference_timestamp: i64) -> Opt
         break;
     }
 
-    return Some(result.timestamp());
+    Some(result.timestamp())
 }
