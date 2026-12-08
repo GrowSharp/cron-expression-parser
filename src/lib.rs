@@ -1,3 +1,4 @@
+use chrono::{DateTime, Datelike, Days, Months, TimeDelta, Timelike, Utc};
 use regex::Regex;
 use std::fmt;
 use std::sync::LazyLock;
@@ -36,6 +37,7 @@ impl fmt::Display for FieldKind {
     }
 }
 
+//ToDo getters
 #[derive(Debug)]
 pub struct CronField {
     raw: String,
@@ -43,6 +45,7 @@ pub struct CronField {
     is_wildcard: bool,
 }
 
+//ToDo getters
 #[derive(Debug)]
 pub struct CronExpression {
     original_expression: String,
@@ -273,6 +276,50 @@ fn parse_step(text: &str, item: &str, field_kind: FieldKind) -> Result<u8, CronE
     }
 }
 
+//ToDo day_of_month vs. day_of_week problem
+//ToDo stop and return None for impossible (but valid) expression
 pub fn next_occurrence(parsed: &CronExpression, reference_timestamp: i64) -> Option<i64> {
-    return Some(reference_timestamp);
+    let mut result: DateTime<Utc> = DateTime::from_timestamp(reference_timestamp, 0)?;
+    result = result.checked_add_signed(TimeDelta::minutes(1))?;
+    result = result.with_second(0)?;
+
+    loop {
+        let result_month = result.month() as u8;
+        if !parsed.month.values.contains(&result_month) {
+            result = result.checked_add_months(Months::new(1))?;
+            result = result.with_day(1)?.with_hour(0)?.with_minute(0)?;
+            continue;
+        }
+
+        let result_day_of_month = result.day() as u8;
+        if !parsed.day_of_month.is_wildcard && !parsed.day_of_month.values.contains(&result_day_of_month) {
+            result = result.checked_add_days(Days::new(1))?;
+            result = result.with_hour(0)?.with_minute(0)?;
+            continue;
+        }
+
+        let result_day_of_week = result.weekday().num_days_from_sunday() as u8;
+        if !parsed.day_of_week.is_wildcard && !parsed.day_of_week.values.contains(&result_day_of_week) {
+            result = result.checked_add_days(Days::new(1))?;
+            result = result.with_hour(0)?.with_minute(0)?;
+            continue;
+        }
+
+        let result_hour = result.hour() as u8;
+        if !parsed.hour.values.contains(&result_hour) {
+            result = result.checked_add_signed(TimeDelta::hours(1))?;
+            result = result.with_minute(0)?;
+            continue;
+        }
+
+        let result_minute = result.minute() as u8;
+        if !parsed.minute.values.contains(&result_minute) {
+            result = result.checked_add_signed(TimeDelta::minutes(1))?;
+            continue;
+        }
+
+        break;
+    }
+
+    return Some(result.timestamp());
 }
