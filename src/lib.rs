@@ -48,11 +48,11 @@ impl CronField {
     pub fn raw(&self) -> &str {
         &self.raw
     }
-    pub fn values(&self) -> &Vec<u8> {
+    pub fn values(&self) -> &[u8] {
         &self.values
     }
-    pub fn is_wildcard(&self) -> &bool {
-        &self.is_wildcard
+    pub fn is_wildcard(&self) -> bool {
+        self.is_wildcard
     }
 }
 
