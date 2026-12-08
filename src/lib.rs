@@ -45,7 +45,18 @@ pub struct CronField {
     is_wildcard: bool,
 }
 
-//ToDo getters
+impl CronField {
+    pub fn raw(&self) -> &str {
+        &self.raw
+    }
+    pub fn values(&self) -> &Vec<u8> {
+        &self.values
+    }
+    pub fn is_wildcard(&self) -> &bool {
+        &self.is_wildcard
+    }
+}
+
 #[derive(Debug)]
 pub struct CronExpression {
     original_expression: String,
@@ -59,6 +70,21 @@ pub struct CronExpression {
 impl CronExpression {
     pub fn original_expression(&self) -> &str {
         &self.original_expression
+    }
+    pub fn minute(&self) -> &CronField {
+        &self.minute
+    }
+    pub fn hour(&self) -> &CronField {
+        &self.hour
+    }
+    pub fn day_of_month(&self) -> &CronField {
+        &self.day_of_month
+    }
+    pub fn month(&self) -> &CronField {
+        &self.month
+    }
+    pub fn day_of_week(&self) -> &CronField {
+        &self.day_of_week
     }
 }
 
@@ -292,14 +318,18 @@ pub fn next_occurrence(parsed: &CronExpression, reference_timestamp: i64) -> Opt
         }
 
         let result_day_of_month = result.day() as u8;
-        if !parsed.day_of_month.is_wildcard && !parsed.day_of_month.values.contains(&result_day_of_month) {
+        if !parsed.day_of_month.is_wildcard
+            && !parsed.day_of_month.values.contains(&result_day_of_month)
+        {
             result = result.checked_add_days(Days::new(1))?;
             result = result.with_hour(0)?.with_minute(0)?;
             continue;
         }
 
         let result_day_of_week = result.weekday().num_days_from_sunday() as u8;
-        if !parsed.day_of_week.is_wildcard && !parsed.day_of_week.values.contains(&result_day_of_week) {
+        if !parsed.day_of_week.is_wildcard
+            && !parsed.day_of_week.values.contains(&result_day_of_week)
+        {
             result = result.checked_add_days(Days::new(1))?;
             result = result.with_hour(0)?.with_minute(0)?;
             continue;
