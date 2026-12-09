@@ -3,7 +3,7 @@ use regex::Regex;
 use std::fmt;
 use std::sync::LazyLock;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FieldKind {
     Minute,
     Hour,
@@ -37,7 +37,7 @@ impl fmt::Display for FieldKind {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CronField {
     raw: String,
     values: Vec<u8>,
@@ -56,7 +56,7 @@ impl CronField {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CronExpression {
     original_expression: String,
     minute: CronField,
@@ -92,7 +92,7 @@ static FIELD_REGEX: LazyLock<Regex> = LazyLock::new(|| {
         .expect("field regex is a valid constant pattern")
 });
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CronError {
     WrongFieldCount(usize),
     EmptyValue {
