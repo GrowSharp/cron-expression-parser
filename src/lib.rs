@@ -3,7 +3,7 @@ use regex::Regex;
 use std::fmt;
 use std::sync::LazyLock;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FieldKind {
     Minute,
     Hour,

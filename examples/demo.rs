@@ -1,97 +1,47 @@
-use cron_expression_parser::next_occurrence;
-use cron_expression_parser::parse;
+use chrono::{DateTime, Utc};
+use cron_expression_parser::{next_occurrence, parse};
 
 fn main() {
-    let cases: &[(&str, i64, Option<i64>)] = &[
-        // basic: 2026-12-18 12:07:00 Fri
-        ("* * * * *", 1_797_595_620, Some(1_797_595_680)), // -> 2026-12-18 12:08 Fri
-        ("0 0 * * *", 1_797_595_620, Some(1_797_638_400)), // -> 2026-12-19 00:00 Sat
-        ("30 8 * * 1", 1_797_595_620, Some(1_797_841_800)), // -> 2026-12-21 08:30 Mon
-        ("10 * * * *", 1_797_595_620, Some(1_797_595_800)), // -> 2026-12-18 12:10 Fri
-        ("0 * * * *", 1_797_595_620, Some(1_797_598_800)), // -> 2026-12-18 13:00 Fri
-        ("30 14 * * *", 1_797_595_620, Some(1_797_604_200)), // -> 2026-12-18 14:30 Fri
-        ("0 9 * * *", 1_797_595_620, Some(1_797_670_800)), // -> 2026-12-19 09:00 Sat
-        // steps and ranges
-        ("*/15 * * * *", 1_797_595_620, Some(1_797_596_100)), // -> 2026-12-18 12:15 Fri
-        ("0 9-17/2 * * *", 1_797_595_620, Some(1_797_598_800)), // -> 2026-12-18 13:00 Fri
-        ("0 */2 * * *", 1_797_595_620, Some(1_797_602_400)),  // -> 2026-12-18 14:00 Fri
-        ("0 0 1 */2 *", 1_797_595_620, Some(1_798_761_600)),  // -> 2027-01-01 00:00 Fri
-        // lists
-        ("5,35 * * * *", 1_797_595_620, Some(1_797_597_300)), // -> 2026-12-18 12:35 Fri
-        ("1-5,10,20-30/5 * * * *", 1_797_595_620, Some(1_797_595_800)), // -> 2026-12-18 12:10 Fri
-        ("*/20,5 * * * *", 1_797_595_620, Some(1_797_596_400)), // -> 2026-12-18 12:20 Fri
-        ("0 0 1,15 * *", 1_797_595_620, Some(1_798_761_600)), // -> 2027-01-01 00:00 Fri
-        ("0 12 * * 1-5", 1_797_595_620, Some(1_797_854_400)), // -> 2026-12-21 12:00 Mon
-        // reference edge cases
-        ("* * * * *", 1_797_595_635, Some(1_797_595_680)), // 12:07:15 -> 2026-12-18 12:08:00
-        ("0 12 * * *", 1_797_595_200, Some(1_797_681_600)), // exactly 2026-12-18 12:00 -> next day 12:00
-        // rollovers
-        ("* * * * *", 1_798_761_540, Some(1_798_761_600)), // 2026-12-31 23:59 -> 2027-01-01 00:00
-        ("0 0 1 * *", 1_796_083_140, Some(1_796_083_200)), // 2026-11-30 23:59 -> 2026-12-01 00:00
-        ("0 0 1 1 *", 1_798_718_400, Some(1_798_761_600)), // 2026-12-31 12:00 -> 2027-01-01 00:00
-        ("0 0 * 6 *", 1_797_595_620, Some(1_811_808_000)), // -> 2027-06-01 00:00 Tue
-        // day-of-month overflow and leap years
-        ("0 0 31 * *", 1_801_396_800, Some(1_806_451_200)), // 2027-01-31 12:00 -> 2027-03-31 (skips Feb)
-        ("0 0 31 * *", 1_806_537_600, Some(1_811_721_600)), // 2027-04-01 -> 2027-05-31 (skips Apr 30)
-        ("0 0 29 2 *", 1_797_595_620, Some(1_835_395_200)), // -> 2028-02-29 00:00 Tue
-        ("0 0 29 2 *", 3_981_398_400, Some(4_233_686_400)), // 2096-03-01 -> 2104-02-29 (2100 is not leap)
-        // day of week
-        ("0 0 * * 0", 1_797_595_620, Some(1_797_724_800)), // -> 2026-12-20 00:00 Sun
-        // day-of-month vs day-of-week
-        ("0 0 13 * *", 1_797_595_620, Some(1_799_798_400)), // dow is * -> 2027-01-13 00:00 Wed
-        ("0 0 * * 5", 1_797_595_620, Some(1_798_156_800)),  // dom is * -> 2026-12-25 00:00 Fri
-        ("0 0 13 * 5", 1_797_595_620, Some(1_798_156_800)), // OR -> 2026-12-25 00:00 Fri
-        ("0 0 1-7 * 1", 1_797_595_620, Some(1_797_811_200)), // OR -> 2026-12-21 00:00 Mon
-        ("0 0 */2 * 2", 1_797_595_620, Some(1_798_502_400)), // dom starts with *, AND -> 2026-12-29 00:00 Tue
-        ("0 0 30 2 1", 1_797_595_620, Some(1_801_440_000)), // OR: no Feb 30, but Mondays in Feb exist -> 2027-02-01 Mon
-        ("0 0 29 2 */6", 1_797_595_620, Some(1_961_625_600)), // AND: Feb 29 on Sat/Sun -> 2032-02-29 Sun
-        // never occurs
-        ("0 0 30 2 *", 1_797_595_620, None),
-        ("0 0 31 4,6,9,11 *", 1_797_595_620, None),
-    ];
+    let now = Utc::now().timestamp();
 
-    for (expression, reference, expected) in cases {
-        let parsed = match parse(expression) {
-            Ok(p) => p,
-            Err(e) => {
-                println!("{:<24} PARSE ERROR: {}", expression, e);
-                continue;
-            }
-        };
-
-        let actual = next_occurrence(&parsed, *reference);
-        let status = if actual == *expected { "OK  " } else { "FAIL" };
-        println!(
-            "{:<24} {} expected {:?}, got {:?}",
-            expression, status, expected, actual
-        );
+    for expression in ["*/15 9-17 * * 1-5", "0 0 31 * *", "0 0 13 * 5"] {
+        print_next_occurrences(expression, now, 5);
     }
 
-    let invalid = [
-        "* * *",
-        "* * * * * *",
-        "60 * * * *",
-        "0 24 * * *",
-        "0 0 0 * *",
-        "0 0 32 * *",
-        "0 0 * 0 *",
-        "0 0 * 13 *",
-        "0 0 * * 7",
-        "abc * * * *",
-        "5/10 * * * *",
-        "30-10 * * * *",
-        "*/0 * * * *",
-        "*/60 * * * *",
-        "1,,2 * * * *",
-        "1, * * * *",
-        "-1 * * * *",
-        "300 * * * *",
-    ];
+    print_next_occurrences("60 * * * *", now, 5);
+    print_next_occurrences("0 0 30 2 *", now, 5);
+}
 
-    for expression in invalid {
-        match parse(expression) {
-            Ok(_) => println!("{:<24} FAIL should be invalid", expression),
-            Err(e) => println!("{:<24} OK   {}", expression, e),
+fn print_next_occurrences(expression: &str, reference: i64, count: usize) {
+    println!("{}", expression);
+
+    let parsed = match parse(expression) {
+        Ok(parsed) => parsed,
+        Err(error) => {
+            println!("  error: {}\n", error);
+            return;
         }
+    };
+
+    let mut current = reference;
+    for _ in 0..count {
+        match next_occurrence(&parsed, current) {
+            Some(next) => {
+                println!("  {}", format_timestamp(next));
+                current = next;
+            }
+            None => {
+                println!("  never occurs");
+                break;
+            }
+        }
+    }
+    println!();
+}
+
+fn format_timestamp(timestamp: i64) -> String {
+    match DateTime::<Utc>::from_timestamp(timestamp, 0) {
+        Some(date_time) => date_time.format("%Y-%m-%d %H:%M %a UTC").to_string(),
+        None => timestamp.to_string(),
     }
 }
