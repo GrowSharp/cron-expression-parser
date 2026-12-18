@@ -52,6 +52,12 @@ Day-of-week accepts only `0-6`. Some cron implementations also accept `7` for Su
 pub fn parse(expression: &str) -> Result<CronExpression, CronError>
 pub fn next_occurrence(expression: &CronExpression, reference_timestamp: i64) -> Option<i64>
 ```
+
+`CronExpression` also implements `FromStr`, so an expression can be parsed like any standard type:
+
+```rust
+let expression: CronExpression = "*/15 9-17 * * 1-5".parse()?;
+```
  
 - `parse` validates the expression and returns a `CronExpression`. Each field is available through a read-only getter (`minute()`, `hour()`, `day_of_month()`, `month()`, `day_of_week()`) as a `CronField` with the sorted list of allowed `values()`.
 - `next_occurrence` returns the first Unix timestamp (seconds, UTC) strictly after `reference_timestamp` that matches the expression, or `None` if there is none.
@@ -122,7 +128,10 @@ Some valid expressions can never match (February 30). To avoid an infinite loop,
 An expression that never fires is a valid answer ("there is no next time"), not a failure, so `next_occurrence` returns `Option<i64>`. The input has already been validated by `parse`.
  
 ### Public API
-`parse` and `next_occurrence` are free functions taking `&str` and `&CronExpression`, so callers keep ownership and can ask for many occurrences of one parsed expression. The parsed structure is exposed through read-only getters, not public fields, so callers cannot put it into an invalid state. Public types derive `Debug`, `Clone`, `PartialEq` and `Eq`, and `CronError` implements `std::error::Error`.
+`parse` and `next_occurrence` are free functions taking `&str` and `&CronExpression`, so callers keep ownership and can ask for many occurrences of one parsed expression. The parsed structure is exposed through read-only getters, not public fields, so callers cannot put it into an invalid state. Public types derive `Debug`, `Clone`, `PartialEq` and `Eq`. `CronExpression` implements `FromStr`, the standard way to parse a type from a string, so `.parse()` works as with built-in types; it simply calls `parse`, which stays the main entry point required by the assignment.
+
+### Errors with `thiserror`
+`CronError` uses [`thiserror`](https://crates.io/crates/thiserror) to derive `Display` and `std::error::Error`, so each error message is written right next to its variant instead of in a separate hand-written `match`. It is the common choice for error types in libraries; `anyhow` was not used because it erases the concrete error type, and callers of a library should be able to `match` on the error variants.
  
 ### Project structure
  
@@ -154,4 +163,4 @@ Not implemented, as allowed by the assignment. How they would fit into the curre
 - **Special strings (`@daily`, `@hourly`, …):** these are aliases for whole expressions, so they would be replaced at the start of `parse`, before splitting into fields. `@reboot` is not a time and would stay an error.
 - **Seconds or year field (6/7-field cron):** a new field in `CronExpression` and one more step in the search. A 6-field expression is ambiguous (seconds first in Quartz, year last elsewhere), so the format would have to be chosen explicitly.
 - **Time zones:** the expression describes local time, so it cannot be converted to UTC once, because the UTC offset changes with daylight saving time. The search would run in the local zone (for example with `chrono-tz`) and only the result would be converted to UTC. Skipped and repeated hours during DST changes would need an explicit policy.
- 
+ 
