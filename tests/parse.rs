@@ -1,4 +1,4 @@
-use cron_expression_parser::{CronError, FieldKind, parse};
+use cron_expression_parser::{CronError, CronExpression, FieldKind, parse};
 
 #[test]
 fn parses_literal() {
@@ -190,4 +190,35 @@ fn rejects_invalid_step() {
             parse(expression)
         );
     }
+}
+
+#[test]
+fn parses_with_from_str() {
+    let parsed: CronExpression = "*/15 * * * *".parse().expect("expression should be valid");
+    assert_eq!(
+        parsed,
+        parse("*/15 * * * *").expect("expression should be valid")
+    );
+}
+
+#[test]
+fn from_str_returns_the_same_error_as_parse() {
+    let result: Result<CronExpression, CronError> = "60 * * * *".parse();
+    assert_eq!(result.unwrap_err(), parse("60 * * * *").unwrap_err());
+}
+
+#[test]
+fn error_messages() {
+    assert_eq!(
+        parse("* * *").unwrap_err().to_string(),
+        "Expression must contain exactly 5 fields, got 3."
+    );
+    assert_eq!(
+        parse("0 24 * * *").unwrap_err().to_string(),
+        "Invalid hour field: '24' is out of range 0-23."
+    );
+    assert_eq!(
+        parse("5/10 * * * *").unwrap_err().to_string(),
+        "Invalid minute field: step in '5/10' is allowed only after '*' or a range."
+    );
 }

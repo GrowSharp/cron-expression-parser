@@ -1,85 +1,36 @@
-use std::fmt;
+use thiserror::Error;
 
 use crate::field::FieldKind;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum CronError {
+    #[error("Expression must contain exactly 5 fields, got {0}.")]
     WrongFieldCount(usize),
-    EmptyValue {
-        field: FieldKind,
-    },
-    InvalidSyntax {
-        field: FieldKind,
-        value: String,
-    },
+
+    #[error("Invalid {field} field: empty value in list.")]
+    EmptyValue { field: FieldKind },
+
+    #[error("Invalid {field} field: '{value}' is not a valid value.")]
+    InvalidSyntax { field: FieldKind, value: String },
+
+    #[error("Invalid {field} field: '{value}' is out of range {min}-{max}.")]
     OutOfRange {
         field: FieldKind,
         value: String,
         min: u8,
         max: u8,
     },
-    InvalidRange {
-        field: FieldKind,
-        value: String,
-    },
-    StepWithoutRange {
-        field: FieldKind,
-        value: String,
-    },
+
+    #[error("Invalid {field} field: range '{value}' starts after it ends.")]
+    InvalidRange { field: FieldKind, value: String },
+
+    #[error("Invalid {field} field: step in '{value}' is allowed only after '*' or a range.")]
+    StepWithoutRange { field: FieldKind, value: String },
+
+    #[error("Invalid {field} field: step in '{value}' must be between 1 and {max}.")]
     InvalidStep {
         field: FieldKind,
         value: String,
         max: u8,
     },
 }
-
-impl fmt::Display for CronError {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            CronError::WrongFieldCount(count) => {
-                write!(
-                    f,
-                    "Expression must contain exactly 5 fields, got {}.",
-                    count
-                )
-            }
-            CronError::EmptyValue { field } => {
-                write!(f, "Invalid {} field: empty value in list.", field)
-            }
-            CronError::InvalidSyntax { field, value } => {
-                write!(
-                    f,
-                    "Invalid {} field: '{}' is not a valid value.",
-                    field, value
-                )
-            }
-            CronError::OutOfRange {
-                field,
-                value,
-                min,
-                max,
-            } => write!(
-                f,
-                "Invalid {} field: '{}' is out of range {}-{}.",
-                field, value, min, max
-            ),
-            CronError::InvalidRange { field, value } => write!(
-                f,
-                "Invalid {} field: range '{}' starts after it ends.",
-                field, value
-            ),
-            CronError::StepWithoutRange { field, value } => write!(
-                f,
-                "Invalid {} field: step in '{}' is allowed only after '*' or a range.",
-                field, value
-            ),
-            CronError::InvalidStep { field, value, max } => write!(
-                f,
-                "Invalid {} field: step in '{}' must be between 1 and {}.",
-                field, value, max
-            ),
-        }
-    }
-}
-
-impl std::error::Error for CronError {}

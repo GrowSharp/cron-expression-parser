@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use crate::error::CronError;
 use crate::field::{CronField, FieldKind, parse_field};
 
@@ -49,4 +51,12 @@ pub fn parse(expression: &str) -> Result<CronExpression, CronError> {
         day_of_week: parse_field(fields[4], FieldKind::DayOfWeek)?,
     };
     Ok(result)
+}
+
+impl FromStr for CronExpression {
+    type Err = CronError;
+
+    fn from_str(expression: &str) -> Result<Self, Self::Err> {
+        parse(expression)
+    }
 }
